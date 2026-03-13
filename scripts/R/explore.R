@@ -1,6 +1,7 @@
 library(dplyr)
 
 data_dir <- "/Users/mikeytabak/data/falklands"
+setwd("~/workspace/falkland_birds")
 
 # read data
 df_survey <- readxl::read_excel(
@@ -51,13 +52,20 @@ df <- df_survey |>
   )
 
 island_rat_year <- df |>
-  group_by(island, rats,  year) |>
+  group_by(island, rats,  year, years_since_eradication) |>
   summarise(
     n_survey = n(),
     n_cw = sum(feature == "CW", na.rm = TRUE),
-    prop_cw = n_cw / n_survey,
-    .groups = "drop"
-  )
+    total_transect_length = sum(transect_length),
+    prop_cw = n_cw / n_survey, # Number of CW seen per survey
+    cw_per_km = n_cw / total_transect_length,
+    .groups = "drop",
+  ) |>
+  # only look at islands where eradications are in the past
+  dplyr::filter(years_since_eradication > 0 | is.na(years_since_eradication))
+
+island_rat_year_erad <- island_rat_year |>
+    dplyr::filter(rats == "E")
 
 # plots
 ggplot2::ggplot(
@@ -74,7 +82,7 @@ ggplot2::ggplot(
 
 ggplot2::ggplot(
   island_rat_year,
-  ggplot2::aes(x = rats, y = prop_cw)
+  ggplot2::aes(x = rats, y = cw_per_km)
 ) +
   ggplot2::stat_summary(
     fun = mean,
@@ -86,8 +94,108 @@ ggplot2::ggplot(
 #     width = 0.2
 #   ) +
   ggplot2::labs(
-    x = "rat status",
-    y = "mean proportion cw",
-    title = "mean cw proportion by rat status"
+    x = "Rat Status",
+    y = "Number Cobb's Wren Detected Per km",
+    title = "Cobb's Wren Detected by Rat Status"
   ) +
   ggplot2::theme_minimal()
+  ggplot2::ggsave(
+    filename = "./plots/num_cw_detected_per_km.pdf",
+    width = 7,
+    height = 7
+  )
+
+# cobbs wren over time since eradiacions
+ggplot2::ggplot(
+  island_rat_year_erad |>
+    dplyr::filter(n_cw > 0)
+    ,
+  ggplot2::aes(
+    x = years_since_eradication,
+    y = cw_per_km
+  )
+) +
+  ggplot2::geom_point() +
+  ggplot2::geom_smooth(
+    method = "lm",
+    se = TRUE
+  ) +
+  ggplot2::labs(
+    x = "Time Since Eradication (years)",
+    y = "Number of CW Detected per km transect",
+    title =
+    "For Islands with CW, how time since eradication affects number detected"
+  ) +
+  ggplot2::theme_minimal()
+  ggplot2::ggsave(
+    filename = "./plots/cw_detected_per_km_over_time_since_erad.pdf",
+    width = 7,
+    height = 7
+  )
+
+ggplot2::ggplot(
+  island_rat_year_erad |>
+    dplyr::filter(n_cw > 0),
+  ggplot2::aes(
+    x = years_since_eradication,
+    y = n_cw
+  )
+) +
+  ggplot2::geom_point() +
+  ggplot2::labs(
+    x = "Time Since Eradication (years)",
+    y = "Number of CW Detected",
+    title =
+    "For Islands with CW, how time since eradication affects number detected"
+  ) +
+  ggplot2::theme_minimal()
+  ggplot2::ggsave(
+    filename = "./plots/total_cw_detected_over_time_since_erad.pdf",
+    width = 7,
+    height = 7
+  )
+
+
+most_recent_cw_summary <- island_rat_year |>
+  dplyr::group_by(island) |>
+  dplyr::slice_max(
+    order_by = year,
+    n = 1,
+    with_ties = FALSE
+  ) |>
+  dplyr::ungroup() |>
+  dplyr::group_by(rats) |>
+  dplyr::summarise(
+    numerator = sum(n_cw > 0, na.rm = TRUE),
+    denominator = dplyr::n(),
+    prop_islands_with_cw = numerator / denominator,
+    .groups = "drop"
+  )
+
+ggplot2::ggplot(
+  most_recent_cw_summary,
+  ggplot2::aes(
+    x = rats,
+    y = prop_islands_with_cw
+  )
+) +
+  ggplot2::geom_col() +
+  ggplot2::geom_text(
+    ggplot2::aes(
+      label = paste0(numerator, "/", denominator)
+    ),
+    vjust = -0.3
+  ) +
+  ggplot2::labs(
+    x = "Rat status",
+    y = "Proportion of islands with Cobb's Wren detected",
+    title =
+    "Proportion of islands with Cobb's Wren in the most recent survey year"
+  ) +
+  ggplot2::ylim(0, 1) +
+  ggplot2::theme_minimal()
+  ggplot2::ggsave(
+    filename = "./plots/prop_islands_with_cw_most_recent_survey.pdf",
+    width = 7,
+    height = 7
+  )
